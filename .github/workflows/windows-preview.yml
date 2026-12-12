@@ -1,0 +1,36 @@
+name: Windows Edge billing checks
+on:
+  push:
+    branches: [codex/windows-appeal-0.2.39]
+permissions:
+  contents: read
+jobs:
+  windows-edge:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Restore the pinned Windows baseline and check the patch
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 --max-time 60 -o employee.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.38/vog-bill-installer.zip
+          if ($LASTEXITCODE) { throw 'Cannot download v0.2.38' }
+          python checks/prepare.py employee.zip
+      - name: Check the original signature using the employee updater in library mode
+        shell: powershell
+        run: |
+          $dir = (Resolve-Path win-check).Path
+          . "$dir\base\manager\BillUpdater.ps1" -LibraryOnly
+          $verified = Verify-Release ([IO.File]::ReadAllBytes("$dir\latest.json")) ([IO.File]::ReadAllBytes("$dir\latest.sig"))
+          if ($verified.version -ne '0.2.38' -or !(Test-Files "$dir\base" $verified)) { throw 'Baseline verification failed' }
+          Write-Host 'Verified original signed Windows release'
+      - name: Test both versions against offline fixtures in Microsoft Edge
+        shell: pwsh
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.58.2
+          if ($LASTEXITCODE) { throw 'Cannot install test dependency' }
+          node checks/bill.cjs win-check/base/extension --baseline
+          if ($LASTEXITCODE) { throw 'Baseline check failed' }
+          node checks/bill.cjs win-check/candidate/extension

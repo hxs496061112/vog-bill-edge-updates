@@ -1,0 +1,55 @@
+--- a/extension/bill.js
++++ b/extension/bill.js
+@@ -461,13 +461,22 @@
+     const billImages=rows.map((row,i)=>data[i][1]==='收入' || decisions[i].skipRefundData?[]:rowSkuImages(row,headers));
+     const unshipped=data.map(([,kind,,,reason])=>kind==='罚款' && reason.replace(/\s/g,'').includes('超时未标记发货'));
+     const billGoods=rows.map((row,i)=>unshipped[i]?rowGoodsId(row,headers):'');
+-    const appealContentIndex=headers.findIndex(h=>h.replace(/\s/g,'')==='申诉内容');
++    const appealContentIndex=headers.findIndex(h=>['申诉内容','申诉文案','申诉详情'].includes(h.replace(/\s/g,'')));
+     function viewAppealButton(row){
+       const cell=row.cells[appealContentIndex] || row.querySelector(':scope > td.el-table_1_column_28');
+-      return cell && all(cell,'button,a').find(b=>!b.disabled && ['查看','查看申诉','查看申诉内容'].includes(clean(b.textContent)));
+-    }
+-    const canView=rows.map((row,i)=>decisions[i].appeal===awaitingReview && !!viewAppealButton(row));
+-    const sig=JSON.stringify([data,billImages,billGoods,reasons,canView]);
++      if(!cell)return;
++      const knownColumn=appealContentIndex>=0 || !headers[cell.cellIndex];
++      return all(cell,'button,a,[role=button]').find(button=>{
++        if(button.matches(':disabled,.is-disabled,[aria-disabled=true]'))return false;
++        const label=clean(button.textContent);
++        return (knownColumn && label==='查看') || ['查看申诉','查看申诉内容','查看申诉文案','查看申诉详情'].includes(label);
++      });
++    }
++    const canView=rows.map((row,i)=>{
++      const status=decisions[i].appeal;
++      return (status===awaitingReview || status===rejected) && !!viewAppealButton(row);
++    });
++    const sig=JSON.stringify([data,billImages,billGoods,reasons,canView,headers]);
+     if(sig===signature) return;
+     signature=sig;generation++;records.clear();shippingRows.clear();observer?.disconnect();
+     const grid=node('table'),head=grid.createTHead().insertRow();
+@@ -557,8 +566,11 @@
+         if(canView[i]){
+           const view=node('button','查看申诉内容');view.type='button';view.className='vog-view-appeal';
+           view.onclick=()=>{
+-            const current=tableInfo(table).rows[i];
+-            if(current && indices.every((index,j)=>clean(current.cells[index]?.textContent)===values[j])){
++            if(!compact || table!==source || !table.isConnected || !view.isConnected)return;
++            const live=tableInfo(table);
++            const current=live.rows[i];
++            if(current && live.headers.length===headers.length && live.headers.every((h,j)=>h===headers[j]) &&
++                indices.every((index,j)=>clean(current.cells[index]?.textContent)===values[j])){
+               const native=viewAppealButton(current);
+               if(native){native.click();return;}
+             }
+--- a/extension/manifest.json
++++ b/extension/manifest.json
+@@ -2,7 +2,7 @@
+   "manifest_version": 3,
+   "name": "VOG 账单精简视图",
+   "description": "在待结算账单查看退款历史及买家举证，可切换申诉模式和原始账单。",
+-  "version": "0.2.38",
++  "version": "0.2.39",
+   "icons": {
+     "16": "icon-16.png",
+     "32": "icon-32.png",
