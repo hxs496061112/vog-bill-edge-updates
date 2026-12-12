@@ -1,0 +1,9 @@
+/employee.zip
+/previous.zip
+/win-check/
+/node_modules/
+__pycache__/
+*.sig
+*.pem
+*.key
+*.pfx

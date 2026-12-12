@@ -26,6 +26,18 @@ jobs:
           $verified = Verify-Release ([IO.File]::ReadAllBytes("$dir\latest.json")) ([IO.File]::ReadAllBytes("$dir\latest.sig"))
           if ($verified.version -ne '0.2.38' -or !(Test-Files "$dir\base" $verified)) { throw 'Baseline verification failed' }
           Write-Host 'Verified original signed Windows release'
+      - name: Exercise update checks and the Windows native host in an isolated profile
+        shell: pwsh
+        run: |
+          node checks/reload.cjs win-check/base/extension
+          if ($LASTEXITCODE) { throw 'Previous reload failed' }
+          node checks/reload.cjs win-check/candidate/extension
+          if ($LASTEXITCODE) { throw 'Candidate reload failed' }
+          python checks/package.py
+          if ($LASTEXITCODE) { throw 'Candidate manifest mismatch' }
+          curl.exe -fsSL --retry 3 --max-time 60 -o previous.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.37/vog-bill-installer.zip
+          if ($LASTEXITCODE) { throw 'Cannot download v0.2.37' }
+          python checks/upgrade.py previous.zip
       - name: Test both versions against offline fixtures in Microsoft Edge
         shell: pwsh
         run: |
