@@ -30,9 +30,13 @@ def hashes(root):
 if hashes(base) != info['files']:
     raise SystemExit('Base files do not match the release')
 shutil.copytree(base, candidate)
+updater=candidate/'manager/BillUpdater.ps1'
+updater.write_bytes(updater.read_bytes().replace(b'\r\n',b'\n'))
 subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--directory=' + candidate.as_posix(), str(patch)],check=True)
+updater.write_bytes(updater.read_bytes().replace(b'\n',b'\r\n'))
 expected = dict(info['files'])
 expected.update({
+    'extension/updates.js': 'b297b6061d0624aa862417224dc1369d8801cd1c8d7cc8c71055633949727c9f', 'manager/BillUpdater.ps1': '8f8c406545185911bacd13bda0606b6b3feb28834ad24f0699de48dd9450b4aa',
     'extension/manifest.json':'a4af6503ecee4675ee810e7678d294e28ca85121a405ffcad5c2bc18524db45b',
     'extension/bill.js':'ee5add714be899870d7d539d430f0e3a2ff82094f43d1d448a546f99194aae17',
 })
@@ -40,4 +44,4 @@ if hashes(candidate) != expected:
     raise SystemExit('Candidate files differ from the reviewed patch')
 for js in sorted((candidate/'extension').glob('*.js')):
     subprocess.run(['node','--check',str(js)],check=True)
-print('Verified all',len(expected),'files. Only bill.js and the version differ.')
+print('Verified all',len(expected),'files. Bill, version, bridge and channel updater verified.')

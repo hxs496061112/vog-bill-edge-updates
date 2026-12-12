@@ -4,7 +4,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 from tempfile import TemporaryDirectory
 from hashlib import sha256
 from io import BytesIO
-import json, sys
+import json, sys, base64
 from upgrade import check, check_windows
 
 def pack(files):
@@ -41,7 +41,8 @@ def build(signature=None):
     info.update(version='0.2.39',url=info['url'].replace('/v0.2.38/','/v0.2.39/'),
                 sha256=sha256(archive).hexdigest(),files={n:sha256(v).hexdigest() for n,v in files.items()})
     data=(json.dumps(info,indent=2).replace('\n','\r\n')+'\r\n').encode('utf-8')
-    check(sha256(data).hexdigest()=='25016c6d8838435b9dceca35f6091e286f782675099e6c040f960fb792d67ace','Content differs from the reviewed release')
+    check(sha256(data).hexdigest()=='e8a9f40de3dc2a634dee3e10cba7d7b838f6aa9323c44de405c49d3fce71db9a','Content differs from the reviewed release')
+    check(base64.b64decode(Path('checks/bridge-request.b64').read_bytes().strip(), validate=True)==data,'Bridge signing request mismatch')
     payload={'latest.json':data,'vog-bill-update.zip':archive}
     write_once(work/'pending',payload)
     print('Verified reproducible candidate manifest',sha256(data).hexdigest())

@@ -1,24 +1,24 @@
-# Windows 0.2.39 更新与发布
+# Windows 在线更新
 
-现有员工端继续访问同一个 GitHub Releases Latest。普通提交只执行测试，不会更新员工版本。所有正式更新必须通过原签名校验。本仓库只接受公开的签名结果，严禁提交私钥、证书备份、口令、令牌或真实账单数据。
+Windows 0.2.39 是旧版本长期使用的过渡入口，须由原 Windows 发布身份签署。它保留原扩展 ID、原公钥文件和安装目录，增加仅限本项目的稳定通道。首次通过 0.2.39 时自动续查一次。0.2.40 及以后直接检查稳定通道。失败后保留已安装的可用版本，重新加载可重试。
 
-## 普通检查
+## 签名前复核
 
-从固定散列的原版 0.2.38 安装包重建候选版，核对全部 27 个文件。本次只修改 extension/bill.js 和清单版本。Windows 测试在独立临时目录调用原版更新器，检查正常升级、签名不匹配时保护旧文件，以及 Edge 账单页面。可在本地干净检出目录复现打包。
+在独立检出目录重建，不在员工安装目录操作。核对准备脚本、补丁和 Actions 结果。安装包来自 v0.2.38，固定 SHA-256。四项差异分别为查看申诉、版本号、一次性续查、更新程序。其他文件与已签原版一致。
 
 ```powershell
 curl.exe -fsSL --retry 3 -o employee.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.38/vog-bill-installer.zip
 python checks/prepare.py employee.zip
 python checks/package.py
+python checks/channel.py
+python checks/channel_test.py
 ```
 
-待签清单为 win-check/pending/latest.json。原始字节的 SHA-256 应为 `25016c6d8838435b9dceca35f6091e286f782675099e6c040f960fb792d67ace`。
+checks/bridge-request.b64 是过渡版清单的 Base64。解码后应与 win-check/pending/latest.json 的原始字节完全一致。SHA-256 为 e8a9f40de3dc2a634dee3e10cba7d7b838f6aa9323c44de405c49d3fce71db9a。原签名身份仅在 Windows 本机使用。严禁提交私钥、备份、账号、令牌或订单数据。
 
-## 正式发布
+## 发布顺序
 
-1. 维护者确认测试通过、差异已审核、原版仍为 0.2.38，使用原发布身份在本地签署已核对的清单。签名算法为 RSA PKCS#1 v1.5 与 SHA-256。保留原扩展 ID 和公钥。
-2. 对本次已测试的提交只添加 `approvals/v0.2.39.b64`，内容为原签名工具生成的 latest.sig（单行 512 字符的 Base64 公开签名），提交消息精确为 `Release Windows v0.2.39`。仅指定的发布分支会执行。不要在未经批准时提交此消息或签名。
-3. Windows 先验证原始签名和模拟安装，再在独立环境重新构建。只有两次验证均通过才会用 GitHub Actions 令牌创建草稿。四项附件回读一致且正式版本没有变化，才会发布为 Latest。原发布标签保留，遇到既有标签或草稿时停止并人工核对，不覆盖。
-4. 发布后使用 Windows 临时安装从原 GitHub Latest 入口在线升级并复核 27 个文件。如果这一步失败，先检查发布状态和下载，不重复推送，不盲目降级。
-
-以后更新需要根据上一正式版同步调整基准版本、测试、校验散列、发布版本和批准路径，再签署对应新清单。原签名留在维护端，员工无需处理任何发布文件。
+1. 验证 Mac 签名的 0.2.40 包，先在 codex/windows-stable 分支原子提交 latest.json 与 v0.2.40 目录中四个公开文件，保留历史目录。确认下载和 Windows 更新校验全部通过。
+2. 过渡版经原证书签名后，在已审核的测试分支头上单独新增 approvals/v0.2.39.b64。此文件只包含 512 字符的 Base64 公共签名。提交消息须精确为 `Release Windows v0.2.39`。普通提交不发布。
+3. 工作流核对两个通道、原签名、回滚、离线 Edge 页面及独立安装。四项附件回读一致才发布 GitHub Latest。发布后隔离模拟旧版经两次原生调用到达稳定通道。若有异常，检查发布状态及网络，不要重复覆盖发布。
+4. 今后保持旧仓库 Latest 指向原签名过渡版，新版通过 codex/windows-stable 版本目录及根清单发布。Mac 签名只授权固定清单权限和不变的更新程序。更改更新程序或权限须另行审核并由 Windows 原发布身份授权。回滚使用原版机内备份，快速修复应发布更高版本号。

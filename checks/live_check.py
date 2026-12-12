@@ -85,6 +85,8 @@ def live_check(employee, verified):
                 check(reply.get('version') in (OLD, NEW), 'Unexpected version from GitHub Latest')
                 if reply['version'] == NEW:
                     verify_files(root, verified, expected)
+                    from online import to_channel
+                    to_channel(root,local,verified.parent/'channel')
                     print(f'Native host upgraded {OLD} to {NEW} via GitHub Latest. Verified all 27 files and release metadata.')
                     return
             # A stale redirect or transient failure is retryable only with the entire

@@ -42,9 +42,21 @@ jobs:
           curl.exe -fsSL --retry 3 --max-time 60 -o previous.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.37/vog-bill-installer.zip
           if ($LASTEXITCODE) { throw 'Cannot download v0.2.37' }
           python checks/upgrade.py previous.zip
+      - name: Exercise the separately signed Windows package and rollback
+        shell: pwsh
+        run: |
+          python checks/channel.py
+          if ($LASTEXITCODE) { throw 'Stable channel rebuild failed' }
+          python checks/channel_test.py
       - name: Require the original Windows signature on release requests
         if: github.event.head_commit.message == 'Release Windows v0.2.39'
-        run: python checks/package.py approvals/v0.2.39.b64
+        shell: pwsh
+        run: |
+          python checks/package.py approvals/v0.2.39.b64
+          if ($LASTEXITCODE) { throw 'Bridge signature rejected' }
+          python checks/channel.py --live
+          if ($LASTEXITCODE) { throw 'Stable channel does not match' }
+          python checks/online.py
       - name: Test both versions against offline fixtures in Microsoft Edge
         shell: pwsh
         run: |
@@ -79,6 +91,10 @@ jobs:
           python checks/prepare.py employee.zip
           if ($LASTEXITCODE) { throw 'Unexpected changes' }
           python checks/package.py approvals/v0.2.39.b64
+          if ($LASTEXITCODE) { throw 'Bridge signature rejected' }
+          python checks/channel.py --live
+          if ($LASTEXITCODE) { throw 'Channel changed' }
+          python checks/online.py
       - name: Verify signature, stage all assets, check downloads and publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -54,3 +54,109 @@
    "icons": {
      "16": "icon-16.png",
      "32": "icon-32.png",
+--- a/extension/updates.js
++++ b/extension/updates.js
+@@ -31,5 +31,6 @@
+     if (loadEvent) {
+       const {appliedVersion} = await chrome.storage.local.get('appliedVersion');
+-      if (appliedVersion) {
++      // The one-time bridge continues to the signed Windows channel on this same click.
++      if (appliedVersion && !(current === '0.2.39' && appliedVersion === current)) {
+         if (appliedVersion === current) {
+           await report('done', '已更新至 ' + current + '。请手动刷新账单页。');
+--- a/manager/BillUpdater.ps1
++++ b/manager/BillUpdater.ps1
+@@ -13,4 +13,7 @@
+ $script:ReleaseBase='https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/'
+ $script:TrustKey=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'trusted-key.xml'))
++$script:Channel='https://raw.githubusercontent.com/hxs496061112/vog-bill-edge-updates/refs/heads/codex/windows-stable/'
++$script:ChannelAPI='https://api.github.com/repos/hxs496061112/vog-bill-edge-updates/contents/'
++$script:ChannelKey='<RSAKeyValue><Modulus>1wENtVAXrSjFMvyAuwvFJd2MO2coN8uiyw9TWFSuJauKa2hUANCqyhK2WuL0qB97mMoM4gZNhVMTjWltWPjjaxT/mx//y8HmWbTOlMTy3jzjzXuS5gHhhxbSuH7BX2oviZQobJOdaQ/125l0LKKdx/V0/u8bn9dBBIqnBjnPp8JAJ/aJB6VA6TDnuO0s/ktAH7dBf33A9cVWeSKvlbaudmvQVt5OD7KxyVzj3gusfMlqURKEHuPrB6YhmlQbtNw3+vmmEa+uAC7fpwLDtXZvNSfv4h8EFH9M8bJGV3GiifwQUvNu1VIxZ1BRAuS4XjbDcDL0kQJIw1j78qzdCf2D1Ku8Iutqk91Qn1eofEphcesCBNAPiFi9CFMITUvMhzLMQDQ3zzVHiSxOp/dSoVdW3G3P58NSWWvkT3xXLuD4ZyvI3xPJl02MgDqAm3Nqt9XzKALHYuvaQ/BecIQT0e7XptHclZcfMGE8G5+bevJQH+50QlbfNJuFqhjc8THdCtYp</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+ $script:Utf8=New-Object Text.UTF8Encoding($false)
+ $script:Metadata=@('current.json','current.sig','current.zip','install-state.json','last-good.json')
+@@ -59,8 +62,9 @@
+ }
+ function Download-Bytes([string]$Url,[int]$MaxBytes) {
+-    if(-not ($Url.StartsWith($script:Feed,[StringComparison]::Ordinal) -or $Url.StartsWith($script:ReleaseBase,[StringComparison]::Ordinal))){throw '更新地址不在已配置仓库内。'}
++    if(-not ($Url.StartsWith($script:Channel,[StringComparison]::Ordinal) -or $Url.StartsWith($script:ChannelAPI,[StringComparison]::Ordinal) -or $Url.StartsWith($script:Feed,[StringComparison]::Ordinal) -or $Url.StartsWith($script:ReleaseBase,[StringComparison]::Ordinal))){throw '更新地址不在已配置仓库内。'}
+     [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+     $request=[Net.HttpWebRequest]::Create($Url)
+     $request.UserAgent='VogBillHelper-Updater/1.0'
++    if($Url.StartsWith($script:ChannelAPI,[StringComparison]::Ordinal)){$request.Accept='application/vnd.github.raw+json'}
+     $request.Timeout=30000;$request.ReadWriteTimeout=30000
+     $request.AllowAutoRedirect=$true;$request.MaximumAutomaticRedirections=5
+@@ -81,9 +85,19 @@
+     } finally {if($stream){$stream.Dispose()};if($response){$response.Dispose()};if($memory){$memory.Dispose()}}
+ }
++function Get-ChannelFile([string]$Name,[int]$Limit) {
++    if($Name -cnotmatch '\A(latest\.json|v[0-9]+\.[0-9]+\.[0-9]+/(latest\.sig|vog-bill-update\.zip))\z'){throw '无效更新文件名。'}
++    $nonce=[guid]::NewGuid().ToString('N')
++    try { return ,(Download-Bytes ($script:Channel+$Name+'?check='+$nonce) $Limit) }
++    catch { return ,(Download-Bytes ($script:ChannelAPI+$Name+'?ref=codex%2Fwindows-stable&check='+$nonce) $Limit) }
++}
+ function Verify-Release([byte[]]$Json,[byte[]]$Signature) {
++    # Unverified metadata only selects a pinned verifier. It never supplies a key or download host.
++    $selector=([Text.Encoding]::UTF8.GetString($Json)|ConvertFrom-Json).url
++    if($selector -isnot [string]){throw '清单缺少更新地址。'}
++    $channel=$selector.StartsWith($script:Channel,[StringComparison]::Ordinal)
+     $rsa=New-Object Security.Cryptography.RSACryptoServiceProvider
+     $rsa.PersistKeyInCsp=$false
+     try {
+-        $rsa.FromXmlString($script:TrustKey)
++        if($channel){$rsa.FromXmlString($script:ChannelKey)}else{$rsa.FromXmlString($script:TrustKey)}
+         $sig=[Convert]::FromBase64String([Text.Encoding]::ASCII.GetString($Signature).Trim())
+         if(-not $rsa.VerifyData($Json,[Security.Cryptography.CryptoConfig]::MapNameToOID('SHA256'),$sig)){throw '发布签名不正确，旧版本未修改。'}
+@@ -92,5 +106,10 @@
+     if($info.schema -ne 1 -or $info.product -ne 'vog-bill-edge-updates' -or $info.version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$'){throw '版本清单格式不正确。'}
+     [void][version]$info.version
+-    $expected=$script:ReleaseBase+'v'+$info.version+'/vog-bill-update.zip'
++    if($channel){
++        if($info.version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z' -or [version]$info.version -le [version]'0.2.39'){throw '独立通道版本不正确。'}
++        $expected=$script:Channel+'v'+$info.version+'/vog-bill-update.zip'
++    } else {
++        $expected=$script:ReleaseBase+'v'+$info.version+'/vog-bill-update.zip'
++    }
+     if($info.url -cne $expected -or $info.sha256 -notmatch '^[a-f0-9]{64}$'){throw '版本清单下载地址或校验码异常。'}
+     $names=@($info.files.PSObject.Properties.Name)
+@@ -138,4 +157,17 @@
+     if(-not (Test-Files $Stage $Info)){throw '解压后校验失败，旧版本未修改。'}
+     if([IO.File]::ReadAllText((Join-Path $Stage 'manager/trusted-key.xml')) -cne $script:TrustKey){throw '更新包意外更换了验证公钥。'}
++    if($Info.url.StartsWith($script:Channel,[StringComparison]::Ordinal)){
++        # Only the Windows authority may change updater software or grant new browser permissions.
++        $requiredManager=@('BillUpdater.ps1','Launch.ps1','Setup.ps1','NativeHost.ps1','NativeHost.cmd','trusted-key.xml')
++        $managed=@($Info.files.PSObject.Properties.Name | Where-Object { $_ -clike 'manager/*' })
++        if($managed.Count -ne $requiredManager.Count){throw '更新程序文件清单不一致。'}
++        foreach($part in $requiredManager){
++            $path=Join-Path $PSScriptRoot $part
++            if($Info.files.('manager/'+$part) -cne (Hash-Bytes ([IO.File]::ReadAllBytes($path)))){throw '独立通道不可变更更新程序。'}
++        }
++        $rawManifest=[IO.File]::ReadAllText((Join-Path $Stage 'extension/manifest.json'))
++        $fixed=$rawManifest.Replace(('"version": "'+$Info.version+'"'),'"version": "0.2.38"')
++        if((Hash-Bytes ($script:Utf8.GetBytes($fixed))) -cne '7c5e13b835d178faec94cf2d18fecdb8c187525ff80d05cba5f00a53257cbff5'){throw '扩展清单权限或配置发生变化。'}
++    }
+     $manifest=Read-Json (Join-Path $Stage 'extension/manifest.json')
+     if($manifest.key -cne 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0SAAp9F0FZndc+Zy/pvQpRz7SqfNU79rEwsItFAxfPe64LhafsDgoY+7wup3HCH9gf4dp2lXioanPnM3gkQ9E3jkGOeux9vOhDw+tmuSbNrRaGx2jO+Ll9r/jIrMghpeAX8hrwMRl0fm0PryAOJk+JI6++7UeoMYcAdmn3lLUUwaNiCvhjlFGFxdFQzryQgeU4hXYf72fiiBmd5PMK3E94gqaARfWWlr93KoKrNnxfFTCjvz2fAWYEzURlp8gDebwqpPkkZOkYTFnb2NUPKzvulqb8ee0rre6GeGljDMQx3BvDeT2cyXsO+ZwVq9a1gmIQPqcmc03WmTXju2d9ZVFa4+3B3nPoo++X4U7wn6RDgNs2hbr/WEXMU9RsK0BpFw3MjTKqTq5Cn9cdxHfmfB2F5B/7+Sp21fkCMm2wp6wJ91ty8GZHKZ7j+t+V9SOhJI+BGn8VSA51fEmNPsZ9/X3C+Rf7LHUJRTgXWwRije/LnkNEup7kaHXWdkPHcMW5vJAgMBAAE=' -or $manifest.version -ne $Info.version -or $manifest.manifest_version -ne 3){throw '扩展版本与发布版本不一致。'}
+@@ -238,12 +270,11 @@
+     } else {
+         Write-Host '正在检查线上版本，请稍候……'
+-        $checkId=[guid]::NewGuid().ToString('N')
+-        $json=Download-Bytes ($script:Feed+'latest.json?check='+$checkId) 262144
+-        # Use the untrusted version only to locate a signature in our fixed release repository.
++        $json=Get-ChannelFile 'latest.json' 262144
+         $candidate=([Text.Encoding]::UTF8.GetString($json)|ConvertFrom-Json).version
+-        if($candidate -isnot [string] -or $candidate -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?\z'){throw '版本清单格式不正确。'}
+-        $sig=Download-Bytes ($script:ReleaseBase+'v'+$candidate+'/latest.sig') 8192
++        if($candidate -isnot [string] -or $candidate -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z'){throw '版本清单格式不正确。'}
++        $sig=Get-ChannelFile ('v'+$candidate+'/latest.sig') 8192
+     }
+     $info=Verify-Release $json $sig
++    if($Mode -eq 'Update' -and -not $info.url.StartsWith($script:Channel,[StringComparison]::Ordinal)){throw '签名与更新通道不一致。'}
+     $currentVersion=[version]'0.0.0'
+     $installed=Join-Path $script:Root 'extension\manifest.json'
+@@ -258,5 +289,5 @@
+     if($Mode -eq 'Install'){$archive=[IO.File]::ReadAllBytes((Join-Path $PayloadDirectory 'vog-bill-update.zip'))}
+     elseif($Mode -eq 'Rollback'){$archive=[IO.File]::ReadAllBytes((Join-Path $saved 'current.zip'))}
+-    else {$archive=Download-Bytes $info.url 8388608}
++    else {$archive=Get-ChannelFile ('v'+$info.version+'/vog-bill-update.zip') 8388608}
+     Apply-Bundle $archive $json $sig $info
+     if($Mode -eq 'Rollback'){Save-Json (Join-Path $script:Root 'skip-online-once.json') @{version=$info.version}}

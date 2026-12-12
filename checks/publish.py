@@ -16,7 +16,7 @@ REPO = 'hxs496061112/vog-bill-edge-updates'
 BASE, TAG = 'v0.2.38', 'v0.2.39'
 BRANCH = 'codex/windows-appeal-0.2.39'
 APPROVAL = Path('approvals') / (TAG + '.b64')
-EXPECTED = '25016c6d8838435b9dceca35f6091e286f782675099e6c040f960fb792d67ace'
+EXPECTED = 'e8a9f40de3dc2a634dee3e10cba7d7b838f6aa9323c44de405c49d3fce71db9a'
 INSTALLER = 'vog-bill-installer.zip'
 BUNDLE = 'vog-bill-update.zip'
 NAMES = ('latest.json', 'latest.sig', BUNDLE, INSTALLER)
@@ -70,7 +70,7 @@ def publish(files):
     preflight()
     draft=api('releases','POST',{'tag_name':TAG,'target_commitish':'main','draft':True,
         'name':'VOG 账单助手 '+TAG[1:],
-        'body':'Windows 版支持在已驳回的账单中查看原申诉内容。在线更新版请在 Edge 扩展页点“重新加载”，更新后刷新账单页。\n\n验证提交 '+os.environ['GITHUB_SHA']})
+        'body':'此为 Windows 旧版的长期过渡入口。在线更新版请在 Edge 扩展页点一次“重新加载”，等待 OK 后刷新账单页。过渡完成后将接入 Windows 稳定通道，并支持查看平台提供的已驳回申诉内容。\n\n验证提交 '+os.environ['GITHUB_SHA']})
     check(draft['draft'] and draft['tag_name']==TAG,'Unexpected draft')
     endpoint='releases/'+str(int(draft['id']))
     for name in NAMES:
@@ -101,6 +101,9 @@ if __name__=='__main__':
         event=json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_bytes())
         check(event['head_commit']['message']=='Release Windows '+TAG and event['after']==os.environ['GITHUB_SHA'],
               'Explicit versioned release commit required')
+        change=api('commits/'+os.environ['GITHUB_SHA'])
+        check(len(change['parents'])==1 and change['parents'][0]['sha']==event['before'],'Release must be one commit')
+        check([(f['filename'],f['status']) for f in change['files']]==[(APPROVAL.as_posix(),'added')],'Release must add only the public signature')
         publish(verify_assets())
     else:
         raise SystemExit('Specify --preflight or an authorized --publish')
