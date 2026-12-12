@@ -47,7 +47,8 @@ def build(signature=None):
     print('Verified reproducible candidate manifest',sha256(data).hexdigest())
     if signature:
         check(0<signature.stat().st_size<=8192,'Invalid detached signature size')
-        payload['latest.sig']=signature.read_bytes()
+        payload['latest.sig']=signature.read_bytes().strip()
+        check(len(payload['latest.sig'])==512, 'Expected original RSA-3072 signature')
         shell.update({'payload/'+n:b for n,b in payload.items()})
         assets={**payload,'vog-bill-installer.zip':pack(shell)}
         with TemporaryDirectory() as tmp:

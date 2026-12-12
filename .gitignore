@@ -7,3 +7,8 @@ __pycache__/
 *.pem
 *.key
 *.pfx
+*.p12
+*.p8
+*.kdbx
+*.cer
+*.jks

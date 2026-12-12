@@ -1,32 +1,24 @@
-# Windows 0.2.39 更新校验
+# Windows 0.2.39 更新与发布
 
-本分支用于从原签名版 0.2.38 重建候选版本和测试。推送本分支只运行只读权限的测试。扩展通过 GitHub Releases 的 Latest 获取正式更新。员工不用下载本仓库，也不用更换扩展或重新安装。
+现有员工端继续访问同一个 GitHub Releases Latest。普通提交只执行测试，不会更新员工版本。所有正式更新必须通过原签名校验。本仓库只接受公开的签名结果，严禁提交私钥、证书备份、口令、令牌或真实账单数据。
 
-## 在发布机复现
+## 普通检查
 
-在独立的干净检出目录执行。先核对本次提交的 GitHub Actions 全部通过，检查 `checks/windows.patch` 和原开发目录是否有冲突，保留未发布的修改。确认正式版仍为 0.2.38、v0.2.39 未被占用。候选版本只改动 extension/bill.js 和清单版本号。
+从固定散列的原版 0.2.38 安装包重建候选版，核对全部 27 个文件。本次只修改 extension/bill.js 和清单版本。Windows 测试在独立临时目录调用原版更新器，检查正常升级、签名不匹配时保护旧文件，以及 Edge 账单页面。可在本地干净检出目录复现打包。
 
 ```powershell
 curl.exe -fsSL --retry 3 -o employee.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.38/vog-bill-installer.zip
 python checks/prepare.py employee.zip
 python checks/package.py
-node checks/reload.cjs win-check/candidate/extension
 ```
 
-每一步都应成功。准备脚本核对原版安装包和全部 27 个文件。新版清单位于 `win-check/pending/latest.json`，其 SHA-256 为 `25016c6d8838435b9dceca35f6091e286f782675099e6c040f960fb792d67ace`。
+待签清单为 win-check/pending/latest.json。原始字节的 SHA-256 应为 `25016c6d8838435b9dceca35f6091e286f782675099e6c040f960fb792d67ace`。
 
-## 原发布机签名与验证
+## 正式发布
 
-沿用原发布工具，对上述清单的原始字节进行原有格式的签名，生成 Base64 格式的 latest.sig。保留原扩展 ID、信任公钥、更新域名和安装目录。不要把私钥放入本仓库、对话或日志。原工具不支持独立签名时，可以在原开发项目应用已复核的差异，用原流程构建和签名，另行核对解压内容与 win-check/candidate 逐文件相同。原签名不可用时停止发布。
+1. 维护者确认测试通过、差异已审核、原版仍为 0.2.38，使用原发布身份在本地签署已核对的清单。签名算法为 RSA PKCS#1 v1.5 与 SHA-256。保留原扩展 ID 和公钥。
+2. 对本次已测试的提交只添加 `approvals/v0.2.39.b64`，内容为原签名工具生成的 latest.sig（单行 512 字符的 Base64 公开签名），提交消息精确为 `Release Windows v0.2.39`。仅指定的发布分支会执行。不要在未经批准时提交此消息或签名。
+3. Windows 先验证原始签名和模拟安装，再在独立环境重新构建。只有两次验证均通过才会用 GitHub Actions 令牌创建草稿。四项附件回读一致且正式版本没有变化，才会发布为 Latest。原发布标签保留，遇到既有标签或草稿时停止并人工核对，不覆盖。
+4. 发布后使用 Windows 临时安装从原 GitHub Latest 入口在线升级并复核 27 个文件。如果这一步失败，先检查发布状态和下载，不重复推送，不盲目降级。
 
-使用本分支生成的清单时，在 Windows 上用以下命令检查签名和升级。最后一个参数是签名结果文件的位置。
-
-```powershell
-python checks/package.py latest.sig
-```
-
-该命令调用原版 Windows 更新程序，在临时目录测试从 0.2.38 安装到 0.2.39，不注册系统服务或修改浏览器。旧签名必须被拒绝。只有通过验证才会生成 `win-check/verified`。此命令没有上传步骤。
-
-## 发布检查
-
-经授权正式发布时，沿用同一仓库的发布工具。先创建 v0.2.39 草稿，一次备齐 latest.json、latest.sig、vog-bill-update.zip、vog-bill-installer.zip。下载草稿附件核对散列，复核 Latest 仍是 0.2.38 后再发布为正式 Latest，旧版保留。发布后校验 Latest 入口的清单、版本固定链接的签名和更新包，在一台已安装在线更新版的 Windows Edge 上点“重新加载”确认版本和账单页。无需上传临时目录、账单数据或任何私密材料。
+以后更新需要根据上一正式版同步调整基准版本、测试、校验散列、发布版本和批准路径，再签署对应新清单。原签名留在维护端，员工无需处理任何发布文件。

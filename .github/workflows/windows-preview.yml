@@ -12,6 +12,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - name: Check the release destination without writing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python checks/publish.py --preflight
       - name: Restore the pinned Windows baseline and check the patch
         shell: pwsh
         run: |
@@ -38,6 +42,9 @@ jobs:
           curl.exe -fsSL --retry 3 --max-time 60 -o previous.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.37/vog-bill-installer.zip
           if ($LASTEXITCODE) { throw 'Cannot download v0.2.37' }
           python checks/upgrade.py previous.zip
+      - name: Require the original Windows signature on release requests
+        if: github.event.head_commit.message == 'Release Windows v0.2.39'
+        run: python checks/package.py approvals/v0.2.39.b64
       - name: Test both versions against offline fixtures in Microsoft Edge
         shell: pwsh
         run: |
@@ -46,3 +53,35 @@ jobs:
           node checks/bill.cjs win-check/base/extension --baseline
           if ($LASTEXITCODE) { throw 'Baseline check failed' }
           node checks/bill.cjs win-check/candidate/extension
+
+  publish:
+    needs: windows-edge
+    if: >-
+      github.repository == 'hxs496061112/vog-bill-edge-updates' &&
+      github.ref == 'refs/heads/codex/windows-appeal-0.2.39' &&
+      github.event.head_commit.message == 'Release Windows v0.2.39'
+    concurrency:
+      group: windows-production
+      cancel-in-progress: false
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Rebuild on a clean runner and test the signed update with the real host
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 --max-time 60 -o employee.zip https://github.com/hxs496061112/vog-bill-edge-updates/releases/download/v0.2.38/vog-bill-installer.zip
+          if ($LASTEXITCODE) { throw 'Cannot download v0.2.38' }
+          python checks/prepare.py employee.zip
+          if ($LASTEXITCODE) { throw 'Unexpected changes' }
+          python checks/package.py approvals/v0.2.39.b64
+      - name: Verify signature, stage all assets, check downloads and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python checks/publish.py --publish
+      - name: Exercise the live employee update after publication
+        run: python checks/live_check.py employee.zip win-check/verified
