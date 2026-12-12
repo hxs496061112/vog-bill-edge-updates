@@ -44,6 +44,8 @@ def build():
     check(digest(payload['latest.json'])=='2509f502721c3d38bf0d575eaa596ae5d3ed11491cb7828240b839ecfcf380f3','Channel does not match approved build')
     signed=package(shell,payload,Path('checks/channel.b64').read_bytes().strip())
     write_once(work/'channel',signed)
+    (work/'stable').mkdir(exist_ok=True)
+    write_once(work/'stable'/'extension',{k.split('/',1)[1]:v for k,v in files.items() if k.startswith('extension/')})
     print('Rebuilt Windows channel',VERSION,digest(signed[BUNDLE]))
     if '--live' in sys.argv:
         import subprocess
@@ -52,7 +54,7 @@ def build():
             for n,data in signed.items():
                 path=Path(tmp)/n
                 url=CHANNEL+('' if n=='latest.json' else 'v'+VERSION+'/')+n
-                subprocess.run(['curl','-fsSL','--max-time','40','--retry','2',url,'-o',str(path)],check=True)
+                subprocess.run(['curl','-fsSL','--max-time','40','--retry','3','--retry-all-errors',url,'-o',str(path)],check=True)
                 check(path.read_bytes()==data,'Unexpected live bytes: '+n)
         print('Verified all four channel files before the bridge release.')
 
