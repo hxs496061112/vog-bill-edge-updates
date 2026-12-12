@@ -7,11 +7,12 @@
 -    const appealContentIndex=headers.findIndex(h=>h.replace(/\s/g,'')==='申诉内容');
 +    const appealContentIndex=headers.findIndex(h=>['申诉内容','申诉文案','申诉详情'].includes(h.replace(/\s/g,'')));
      function viewAppealButton(row){
-       const cell=row.cells[appealContentIndex] || row.querySelector(':scope > td.el-table_1_column_28');
+-      const cell=row.cells[appealContentIndex] || row.querySelector(':scope > td.el-table_1_column_28');
 -      return cell && all(cell,'button,a').find(b=>!b.disabled && ['查看','查看申诉','查看申诉内容'].includes(clean(b.textContent)));
 -    }
 -    const canView=rows.map((row,i)=>decisions[i].appeal===awaitingReview && !!viewAppealButton(row));
 -    const sig=JSON.stringify([data,billImages,billGoods,reasons,canView]);
++      const cell=appealContentIndex>=0 ? row.cells[appealContentIndex] : row.querySelector(':scope > td.el-table_1_column_28');
 +      if(!cell)return;
 +      const knownColumn=appealContentIndex>=0 || !headers[cell.cellIndex];
 +      return all(cell,'button,a,[role=button]').find(button=>{

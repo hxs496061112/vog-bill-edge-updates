@@ -34,7 +34,7 @@ subprocess.run(['git', '-c', 'core.autocrlf=false', 'apply', '--directory=' + ca
 expected = dict(info['files'])
 expected.update({
     'extension/manifest.json':'a4af6503ecee4675ee810e7678d294e28ca85121a405ffcad5c2bc18524db45b',
-    'extension/bill.js':'f63112e3dd0d0c9ea3c74f4e27a44a0bd15bb2102a413bd2aedf760662addec2',
+    'extension/bill.js':'ee5add714be899870d7d539d430f0e3a2ff82094f43d1d448a546f99194aae17',
 })
 if hashes(candidate) != expected:
     raise SystemExit('Candidate files differ from the reviewed patch')

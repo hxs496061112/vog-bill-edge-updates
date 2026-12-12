@@ -19,7 +19,7 @@ const fixture = [
 ];
 const headings = ['子订单号','类型','订单退款时间','待结算金额','罚款原因','申诉状态','申诉内容','驳回原因','其他','操作'];
 const rows = fixture.map(([status,view,appeal],i) => {
-  const cells = [g(i),'退款','2026-12-11 06:14:00','-15.00','质量原因或成交不卖',status,view,
+  const cells = [g(i),i===5?'罚款':'退款','2026-12-11 06:14:00','-15.00','质量原因或成交不卖',status,view,
     status.includes('驳回')?'驳回说明'+i:'—', '<button data-action="wrong">查看</button>',
     appeal?'<button data-action="appeal">申诉</button>':''];
   return '<tr class="el-table__row">'+cells.map(c=>'<td>'+c+'</td>').join('')+'</tr>';
@@ -68,6 +68,7 @@ async function run(){
         if(msg.type!=='refund-cache') throw Error('unexpected mock request '+msg.type);
         if(msg.action==='patchPhotos'){steps.patches.push([JSON.parse(msg.key)[0],msg.value.histories[0].images.length]);return true}
         if(msg.action==='get' && msg.kind==='photo')return gif;
+        if(msg.action==='get' && msg.kind==='sku')return {ok:true,value:{skuImages:[image],sizes:['42']}};
         if(msg.action==='get' && msg.kind==='history'){
           const id=JSON.parse(msg.key)[0], index=Number(id.at(-1)),partial=index===2;
           const history={text:'测试原文 '+id, historyId:index+1, detailGoodsId:index+101,videoCount:0,
@@ -86,7 +87,7 @@ async function run(){
     const view=i=>row(i).locator('.vog-view-appeal');
     const appeal=i=>row(i).getByRole('button',{name:'申诉',exact:true});
     const events=()=>page.evaluate(()=>window.steps);
-    await row(5).locator('.vog-refund-text .vog-detail-scroll').waitFor();
+    await row(4).locator('.vog-refund-text .vog-detail-scroll').waitFor();
     assert.equal(await table.locator('tbody tr').count(),6);
     assert.equal(await table.getByText('重读详情',{exact:true}).count(),0,'complete refund text must not offer reread');
     assert.equal(await row(0).getByText('驳回说明0',{exact:true}).count(),1);
@@ -188,6 +189,14 @@ async function run(){
       await view(5).click();
       expected.push(['view',g(5)]);
       assert.deepEqual((await events()).clicks,expected,'申诉详情');
+      // A partially rendered row must never borrow another column's generic action.
+      await page.evaluate(()=>{
+        const shortRow=document.querySelector('.el-table__body-wrapper tbody').rows[5];
+        shortRow.cells[6].className='el-table_1_column_28';
+        while(shortRow.cells.length>8)shortRow.deleteCell(-1);
+      });
+      await view(5).waitFor({state:'detached'});
+      assert.equal(await view(0).count(),1);
       await page.evaluate(()=>{
         const stale=document.querySelector('.vog-view-appeal');
         document.querySelector('.el-table__header-wrapper tr').cells[8].textContent='其他说明';
